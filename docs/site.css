@@ -240,3 +240,10 @@ dialog{max-height:90dvh;overflow:auto}
  dialog:has(#draft){position:static;overflow:visible;max-height:none;max-width:none;width:100%;margin:0;padding:0}
  dialog::backdrop{background:none}dialog .x{display:none}#draft{padding:0;background:white}
 }
+
+#quality{padding:12px 14px;border-left:4px solid #ee782c;background:var(--wash);font-size:.94rem;line-height:1.5;margin:12px 0}
+#trim{position:relative;overflow:hidden;margin:12px auto;border-radius:4px}
+#trim img{display:block;width:100%;height:100%}
+#trim span{position:absolute;inset:0;margin:auto;box-shadow:0 0 0 400px #071018ad,inset 0 0 0 2px white,inset 0 0 0 3px #222}
+#scaleNote{margin:6px 0}
+#roomTools input:disabled{opacity:.45}

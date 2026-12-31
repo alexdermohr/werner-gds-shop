@@ -301,8 +301,9 @@ function product(k,a,id){
  <div class="config"><div class="preview"><div class="stage" id="stage"></div>
  <div class="row cap"><span id="format"></span><button class="link" id="roomBtn">${icon('wall')} Im Raum ansehen</button></div>
  <div id="roomTools" hidden><div class="row"><label class="file">Raumfoto wählen oder aufnehmen<input type="file" id="roomFile" accept="image/*" class="sr"></label><button id="roomSave" class="quiet">Ansicht speichern ↓</button></div>
+ <label>Sichtbare Wandbreite im Foto (cm, optional)<input id="wallWidth" type="number" min="30" max="5000" step="any" placeholder="z. B. 350"></label><p class="sub" id="scaleNote" role="status"></p>
  <div class="ranges">${['Größe','Horizontal','Vertikal'].map((l,n)=>`<label>${l}<input id="r${n}" type="range" min="${n?0:30}" max="${n?100:180}" value="${[zoom,x,y][n]}"></label>`).join('')}</div>
- <p class="sub">Im Bild verschieben oder Regler nutzen. Die Skizze ist nicht maßstabsgetreu. Das Raumfoto bleibt auf Ihrem Gerät.</p></div>
+ <p class="sub">Im Bild verschieben oder Regler nutzen. Nur eine Annäherung bei frontalem Foto. Die Breite bezieht sich auf den ganzen Bildausschnitt. Das Raumfoto bleibt auf Ihrem Gerät.</p></div>
  <p class="sub" id="artnote"></p></div>
  <form id="maker">
  <span class="eyebrow">${isPrint(k)?'Druckauftrag':escape(cfg.art[i.art])+' · Edition 01'}</span>
@@ -311,12 +312,18 @@ function product(k,a,id){
  <label>Produkt<select id="type">${types.map(q=>opt(q,cfg.products[q].name,k)).join('')}</select></label>
  <label>Format<select id="size"></select></label>
  <div class="two" id="custom"><label>Breite in mm<input type="number" step="1" min="10" max="10000" value="${i.w||700}" id="width"></label><label>Höhe in mm<input type="number" min="10" max="10000" value="${i.h||1000}" id="height"></label></div>
+ <label id="occasion">Anlass<select id="preset">
+ <option value="">Eigener Entwurf</option>
+ <option value="1">Angebot</option><option value="3">Neueröffnung</option>
+ <option value="5">Veranstaltung</option><option value="7">Schlussverkauf</option>
+ </select></label>
  <label id="letter">Text für den Aushang<input maxlength="36" id="title" value="${escape(i.title)}"></label>
  <label id="lots">Auflage<select id="tier">${Object.keys(cfg.tiers).map(n=>opt(n,n+' Stück'+(cfg.tiers[n]?' · '+euro(cfg.tiers[n]):' · Anfrage'),String(i.qty))).join('')}</select></label>
  <label id="amount">Anzahl<input type="number" id="qty" value="${i.qty}" min="1" max="9999"></label>
  <label>Druckmotiv<select id="source">${options(['Motiv','Eigene Datei','Datei folgt','Gestaltung'],i.source)}</select></label>
  <div id="choose"><div class="row"><b id="artName"></b>${heart(i.art)}</div><div class="thumbs">${cfg.art.map((t,j)=>`<button type="button" aria-label="${escape(t)}" data-index="${j}">${art(j)}</button>`).join('')}</div></div>
- <div id="upload"><label class="file">Datei lokal auswählen<input id="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf" class="sr"></label><p class="sub" id="check"></p></div>
+ <div id="upload"><label class="file">Datei lokal auswählen<input id="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf" class="sr"></label><p class="sub" id="check" aria-live="polite"></p>
+ <p hidden id="quality" role="status"></p><div hidden id="trim" aria-label="Originalbild mit markiertem Druckbereich"><img alt=""><span></span></div></div>
  <div class="total"><div class="row"><b id="price"></b><span id="unit"></span></div><p class="sub" id="explain"></p></div>
  <button class="btn wide" type="submit">${edit?'Änderung übernehmen':'In den Warenkorb'}${arrow}</button></form></div></section>`
  if(!isPrint(k)&&!edit&&location.hash.endsWith("/raum"))room=true
@@ -333,6 +340,7 @@ function product(k,a,id){
  i.title=i.kind==='laden'?val('#title'):''
  $('#custom').hidden=!!fmt[2]
  for(const input of $$('#custom input')){input.disabled=!!fmt[2];input.required=!fmt[2]}
+ $('#occasion').hidden=i.kind!=='laden'
  $('#letter').hidden=i.kind!=='laden';$('#title').required=i.kind==='laden'
  $('#lots').hidden=i.kind!=='plakat';$('#amount').hidden=i.kind==='plakat'
  $('#qty').disabled=i.kind==='plakat';$('#qty').required=i.kind!=='plakat'
@@ -348,9 +356,33 @@ function product(k,a,id){
  $('#unit').textContent=price===null?'':euro(price/i.qty)+' / Stück'
  $('#explain').textContent=price===null?'Preis und Liefertermin vorab abstimmen.':'Unverbindlicher Richtwert für die Auflage. Steuerbasis, Versand und Termin sind offen.'
  $('#check').textContent=file?file.name+' · '+(file.size/1048576).toFixed(2)+' MB':'JPG, PNG, WebP oder PDF bis 12 MB. Nur lokale Vorschau. Kein Upload.'
+ const warning=$('#quality'),trim=$('#trim')
+ warning.hidden=true
+ trim.hidden=true
+ trim.querySelector('img').removeAttribute('src')
+ if(fileError){
+  warning.hidden=false
+  warning.textContent=fileError
+ }
  if(natural&&file){
  const [w,h]=natural,ppi=Math.floor(Math.min(w/i.w,h/i.h)*25.4)
- $('#check').textContent+=` · ${w} × ${h} px · ca. ${ppi} ppi. `+(Math.abs(w*i.h/(h*i.w)-1)>.02?'Anderes Seitenverhältnis. Die Vorschau beschneidet das Bild mittig. ':'')+(ppi<150?'Auflösung vor Druck prüfen.':'')
+ $('#check').textContent+=' · '+w+' × '+h+' px · ca. '+ppi+' ppi.'
+ const relative=w*i.h/(h*i.w),crop=Math.abs(relative-1)>.02
+ const hints=[]
+ if(ppi<150)hints.push('Geringe Auflösung. Schärfe vor dem Druck prüfen.')
+ if(crop){
+  const percent=Math.round(100*(1-Math.min(relative,1/relative)))
+  hints.push('Der helle Rahmen zeigt den Druckbereich. Rund '+percent+' % der '+(relative>1?'Breite':'Höhe')+' entfallen.')
+  trim.hidden=false
+  trim.style.aspectRatio=w+'/'+h
+  trim.style.width='min(100%, '+Math.min(260,175*w/h)+'px)'
+  trim.querySelector('img').src=imageURL
+  const mark=trim.querySelector('span')
+  mark.style.width=Math.min(100,100/relative)+'%'
+  mark.style.height=Math.min(100,100*relative)+'%'
+ }
+ warning.hidden=!hints.length
+ warning.textContent=hints.join(' ')
  }
  $('#artnote').textContent=i.source==='Motiv'?'Entwurfsansicht · '+cfg.art[i.art]:paperURL()?'Lokale Bildvorschau · Zuschnitt vor Druck prüfen.':'Beispielmotiv als Platzhalter. Keine Druckfreigabe.'
  $('#stage').classList.toggle('room',room)
@@ -362,12 +394,19 @@ function product(k,a,id){
  function position(){
  if(!room)return
  const holder=$('.hanging'),box=$('#stage')
- let width=Math.min(i.w/3500*zoom,94,box.clientHeight/box.clientWidth*92*i.w/i.h)
- width=Math.max(width,0.1)
- holder.style.width=width+'%'
- const dh=holder.offsetHeight/box.clientHeight*50
- holder.style.left=Math.max(width/2,Math.min(x,100-width/2))+'%'
- holder.style.top=Math.max(dh,Math.min(y,100-dh))+'%'
+ const img=$('.wall'),cw=box.clientWidth,ch=box.clientHeight
+ if(!img||!cw||!ch)return
+ const ratio=img.naturalWidth&&img.naturalHeight?img.naturalWidth/img.naturalHeight:cw/ch
+ const w=Math.min(cw,ch*ratio),h=Math.min(ch,cw/ratio)
+ const cm=$('#wallWidth').valueAsNumber,scaled=cm>=30&&cm<=5000
+ const desired=w*(scaled?i.w/(10*cm):i.w/3500*zoom/100)
+ const width=Math.min(desired,w,h*i.w/i.h)
+ const height=width*i.h/i.w
+ $('#r0').disabled=scaled
+ $('#scaleNote').textContent=scaled?(width+.01<desired?'Zu groß für diesen Ausschnitt. Die Ansicht ist verkleinert.':'Größe aus der Wandbreite berechnet. Zum freien Skalieren das Feld leeren.'):($('#wallWidth').value?'Bitte 30 bis 5000 cm eingeben.':'Größe frei einstellbar.')
+ holder.style.width=width+'px'
+ holder.style.left=Math.max((cw-w+width)/2,Math.min(x*cw/100,(cw+w-width)/2))+'px'
+ holder.style.top=Math.max((ch-h+height)/2,Math.min(y*ch/100,(ch+h-height)/2))+'px'
  }
  function changeType(){
  const product=cfg.products[i.kind]
@@ -377,6 +416,8 @@ function product(k,a,id){
  update()
  }
  const stage=$('#stage')
+ $('#wallWidth').oninput=position
+ stage.addEventListener('load',e=>{if(e.target.matches('.wall'))position()},true)
  const observer=new ResizeObserver(position);observer.observe(stage)
  const cleanup=configCleanup;configCleanup=()=>{observer.disconnect();cleanup()}
  stage.onpointerdown=e=>{if(room){stage.setPointerCapture(e.pointerId);move(e)}}
@@ -390,7 +431,7 @@ function product(k,a,id){
  const url=URL.createObjectURL(f)
  const img=new Image();img.src=url
  try{await img.decode()}catch{URL.revokeObjectURL(url);return notify('Foto nicht lesbar. Bitte JPG verwenden.')}
- if(roomURL)URL.revokeObjectURL(roomURL);roomURL=url;update()
+ if(roomURL)URL.revokeObjectURL(roomURL);roomURL=url;$('#wallWidth').value='';update()
  }
 
  $('#roomSave').onclick=async()=>{
@@ -418,26 +459,70 @@ function product(k,a,id){
    const link=document.createElement('a');link.download='GDS-Raumstudie.jpg';link.href=cv.toDataURL('image/jpeg',.92);link.click()
   }catch{notify('Ansicht noch nicht verfügbar. Bitte Bild prüfen.')}
  }
+ let revision=0,fileError='',checking=false
+ function clearFile(message=''){
+  if(imageURL)URL.revokeObjectURL(imageURL)
+  imageURL='';file=null;natural=null;fileError=message
+ }
  async function assess(){
- natural=null
- if(imageURL){const img=new Image();img.src=imageURL
- try{await img.decode();natural=[img.naturalWidth,img.naturalHeight]}catch{imageURL='';file=null;notify('Bild nicht lesbar.')}}
- if(form.isConnected)update()
+  const rev=++revision
+  checking=true
+  natural=null
+  if(imageURL){
+   const img=new Image();img.src=imageURL
+   try{
+    await img.decode()
+    if(rev!==revision)return
+    natural=[img.naturalWidth,img.naturalHeight]
+   }catch{
+    if(rev!==revision)return
+    clearFile('Bild nicht lesbar. Bitte eine andere Datei wählen.')
+    $('#file').value=''
+   }
+  }
+  checking=false
+  if(form.isConnected)update()
  }
  $('#file').onchange=async e=>{
- const f=e.target.files[0];if(!f)return
- if(!/\.(png|jpe?g|pdf|webp)$/i.test(f.name)||f.size>12*1024**2||!f.size){e.target.value='';return notify('Bitte JPG, PNG, WebP oder PDF bis 12 MB wählen.')}
- if(imageURL)URL.revokeObjectURL(imageURL);file=f;imageURL=imgFile(file)?URL.createObjectURL(file):'';await assess()
+  const field=e.target,f=field.files[0],rev=++revision
+  clearFile()
+  checking=true
+  update()
+  const reject=()=>{
+   field.value=''
+   clearFile('Keine Datei übernommen. Bitte eine gültige JPG-, PNG-, WebP- oder PDF-Datei bis 12 MB wählen.')
+   checking=false
+   update()
+  }
+  if(!f||!f.size||f.size>12*1024**2)return reject()
+  const ext=f.name.split('.').pop().toLowerCase()
+  let header
+  try{header=String.fromCharCode(...new Uint8Array(await f.slice(0,12).arrayBuffer()))}
+  catch{if(rev===revision&&form.isConnected)reject();return}
+  if(rev!==revision||!form.isConnected)return
+  const ok=({jpg:header.startsWith('\xff\xd8\xff'),jpeg:header.startsWith('\xff\xd8\xff'),png:header.startsWith('\x89PNG\r\n\x1a\n'),webp:header.startsWith('RIFF')&&header.slice(8)==='WEBP',pdf:header.startsWith('%PDF-')})
+  if(!Object.hasOwn(ok,ext)||!ok[ext]||!f.name.includes('.'))return reject()
+  file=f;imageURL=ext==='pdf'?'':URL.createObjectURL(f)
+  await assess()
  }
  form.oninput=e=>{
+ if(e.target.id==='preset'&&e.target.value){
+  const key=e.target.value
+  i.art=Number(key)
+  $('#title').value=({'1':'Heute im Angebot','3':'Neueröffnung','5':'Live am Samstag','7':'Schlussverkauf'})[key]
+  $('#source').value='Motiv'
+  $('#maker .eyebrow').textContent=cfg.art[i.art]
+ }
+ if(['type','source'].includes(e.target.id))$('#preset').value=''
  if(e.target.id==='type'){i.kind=e.target.value;i.format=null;changeType()}
  else if(e.target.id!=='file')update()
  }
- $$('.thumbs button').forEach(b=>b.onclick=()=>{i.art=+b.dataset.index;$('#maker .eyebrow').textContent=cfg.art[i.art];update()})
+ $$('.thumbs button').forEach(b=>b.onclick=()=>{$('#preset').value='';i.art=+b.dataset.index;$('#maker .eyebrow').textContent=cfg.art[i.art];update()})
  form.autocomplete='off'
  form.onsubmit=e=>{
  e.preventDefault();update()
  if(i.kind==='laden'&&!i.title.trim())return notify('Bitte Überschrift eintragen.')
+ if(i.source==='Eigene Datei'&&checking)return notify('Datei wird geprüft.')
  if(i.source==='Eigene Datei'&&!file)return notify('Bitte Datei wählen oder „Datei folgt“ einstellen.')
  if(!edit&&cart.length>=24)return notify('Maximal 24 Positionen in der Demo.')
  if(i.source==='Eigene Datei')files.set(i.key,file);else files.delete(i.key)
